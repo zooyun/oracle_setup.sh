@@ -60,7 +60,10 @@ probe_other() {
     ip netns exec oracle-client curl --noproxy '*' -fsS --max-time 3 http://198.18.42.1:18900/ >/dev/null
     ip netns exec oracle-client curl --noproxy '*' -g -fsS --max-time 3 'http://[fd42:42::1]:18900/' >/dev/null
 }
-sleep 1
+for n in $(seq 1 20); do
+    if probe_other; then break; fi
+    sleep 1
+done
 probe_other
 if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
 iptables -nvxL ORACLE_DOCKER_GUARD
