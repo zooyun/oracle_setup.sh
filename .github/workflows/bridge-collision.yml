@@ -36,10 +36,12 @@ jobs:
           sudo sysctl -w net.ipv4.ip_forward=1
           sudo bash tests/docker_guard.sh apply
           sudo iptables -t nat -A PREROUTING -i ingress -p tcp --dport 18911 -j DNAT --to-destination 198.18.53.2:18080
-          sudo iptables -I DOCKER-USER 2 -i ingress -o br-notdocker -j ACCEPT
+          sudo iptables -I FORWARD 2 -i ingress -o br-notdocker -j ACCEPT
           sudo iptables -I FORWARD 2 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
           sudo ip netns exec target python3 -m http.server --bind 198.18.53.2 18080 >/tmp/non-docker.log 2>&1 &
           sleep 2
+          cat /tmp/non-docker.log
+          curl --noproxy '*' -fsS --max-time 3 http://198.18.53.2:18080/ >/dev/null
           if sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null; then
             echo 'Expected collision did not occur'; exit 1
           fi
