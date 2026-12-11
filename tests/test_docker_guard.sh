@@ -33,6 +33,8 @@ probe4() { ip netns exec oracle-client curl --noproxy '*' -fsS --connect-timeout
 probe6() { ip netns exec oracle-client curl --noproxy '*' -g -fsS --connect-timeout 2 --max-time 3 'http://[fd42:42::1]:18888/' >/dev/null 2>&1; }
 probeudp() { ip netns exec oracle-client /usr/bin/python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(b"ok",(sys.argv[1],18889)); assert s.recv(10)==b"ok"' "$1" >/dev/null 2>&1; }
 if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
+iptables -nvxL ORACLE_DOCKER_GUARD
+ip6tables -nvxL ORACLE_DOCKER_GUARD
 oracle-docker-guard add tcp 18888
 oracle-docker-guard add udp 18889
 ufw allow 18888/tcp
@@ -41,6 +43,8 @@ for n in $(seq 1 20); do
     if probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1; then break; fi
     sleep 1
 done
+probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
+ufw reload
 probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
 systemctl restart docker
 for n in $(seq 1 30); do
