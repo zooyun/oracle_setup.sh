@@ -23,15 +23,40 @@ ip netns exec oracle-client ip link set lo up
 ip netns exec oracle-client ip addr add 198.18.42.2/24 dev orcl-peer
 ip netns exec oracle-client ip -6 addr add fd42:42::2/64 dev orcl-peer nodad
 ip netns exec oracle-client ip link set orcl-peer up
+ip netns add oracle-target
+ip link add orcl-out type veth peer name orcl-dst
+ip link set orcl-dst netns oracle-target
+ip addr add 198.18.43.1/24 dev orcl-out
+ip -6 addr add fd42:43::1/64 dev orcl-out nodad
+ip link set orcl-out up
+ip netns exec oracle-target ip link set lo up
+ip netns exec oracle-target ip addr add 198.18.43.2/24 dev orcl-dst
+ip netns exec oracle-target ip -6 addr add fd42:43::2/64 dev orcl-dst nodad
+ip netns exec oracle-target ip link set orcl-dst up
+ip netns exec oracle-target ip route add default via 198.18.43.1
+ip netns exec oracle-target ip -6 route add default via fd42:43::1
+sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 ufw default deny incoming
 ufw --force enable
 docker network create --ipv6 --subnet fd89:27::/64 oracle-test
 oracle-docker-guard apply
+ip netns exec oracle-target python3 -m http.server --bind 198.18.43.2 18080 >/tmp/forward4.log 2>&1 &
+ip netns exec oracle-target python3 -m http.server --bind fd42:43::2 18080 >/tmp/forward6.log 2>&1 &
+iptables -t nat -A PREROUTING -i orcl-host -p tcp --dport 18900 -j DNAT --to-destination 198.18.43.2:18080
+ip6tables -t nat -A PREROUTING -i orcl-host -p tcp --dport 18900 -j DNAT --to-destination '[fd42:43::2]:18080'
+iptables -A DOCKER-USER -i orcl-host -o orcl-out -j ACCEPT
+ip6tables -A DOCKER-USER -i orcl-host -o orcl-out -j ACCEPT
 docker run -d --restart always --name oracle-guard-test --network oracle-test -p 18888:80 nginx:alpine
 docker run -d --restart always --name oracle-guard-udp --network oracle-test -p 18889:80/udp python:3.12-alpine python -u -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,0); s.bind(("::",80)); exec("while True:\n data,addr=s.recvfrom(100); s.sendto(data,addr)")'
 probe4() { ip netns exec oracle-client curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 http://198.18.42.1:18888/ >/dev/null 2>&1; }
 probe6() { ip netns exec oracle-client curl --noproxy '*' -g -fsS --connect-timeout 2 --max-time 3 'http://[fd42:42::1]:18888/' >/dev/null 2>&1; }
 probeudp() { ip netns exec oracle-client /usr/bin/python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(b"ok",(sys.argv[1],18889)); assert s.recv(10)==b"ok"' "$1" >/dev/null 2>&1; }
+probe_other() {
+    ip netns exec oracle-client curl --noproxy '*' -fsS --max-time 3 http://198.18.42.1:18900/ >/dev/null
+    ip netns exec oracle-client curl --noproxy '*' -g -fsS --max-time 3 'http://[fd42:42::1]:18900/' >/dev/null
+}
+sleep 1
+probe_other
 if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
 iptables -nvxL ORACLE_DOCKER_GUARD
 ip6tables -nvxL ORACLE_DOCKER_GUARD
@@ -64,5 +89,6 @@ oracle-docker-guard remove udp 18889
 ufw delete allow 18888/tcp
 ufw delete allow 18889/udp
 if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: removed port reachable' >&2; exit 1; fi
+probe_other
 echo 'IPv4/IPv6 TCP/UDP guard, removal, and Docker service restart passed.'
 
