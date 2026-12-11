@@ -33,7 +33,7 @@ child.expect("选择：")
 child.sendline("0")
 child.expect(pexpect.EOF)
 child.close()
-assert child.exitstatus == 0
+assert child.exitstatus == 0, (child.exitstatus, child.signalstatus, child.before)
 subprocess.run(["systemctl", "start", "ssh.service"], check=True)
 config = subprocess.check_output(["sshd", "-T"], text=True).splitlines()
 port = next(line.split()[1] for line in config if line.startswith("port "))
