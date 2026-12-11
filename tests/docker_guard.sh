@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Experimental: forwarded DNAT traffic is denied except for the listed
-# original destination ports. This also affects unrelated DNAT forwarding.
+# Experimental: guards default Docker bridge names only. Custom bridge names,
+# macvlan/ipvlan and direct routing are not yet protected. DO NOT DEPLOY.
 set -Eeuo pipefail
 chain=ORACLE_DOCKER_GUARD
 state=/etc/oracle-setup/docker-ports
@@ -25,7 +25,8 @@ apply_family() {
             (( 10#$port <= 65535 )) || continue
             printf -- '-A %s -p %s -m conntrack --ctstate DNAT --ctorigdstport %s -j RETURN\n' "$chain" "$proto" "$port"
         done < "$state"
-        printf -- '-A %s -m conntrack --ctstate DNAT -j DROP\n' "$chain"
+        printf -- '-A %s -o docker0 -m conntrack --ctstate DNAT -j DROP\n' "$chain"
+        printf -- '-A %s -o br-+ -m conntrack --ctstate DNAT -j DROP\n' "$chain"
         printf -- '-A %s -j RETURN\n' "$chain"
         echo COMMIT
     } > "$rules"
