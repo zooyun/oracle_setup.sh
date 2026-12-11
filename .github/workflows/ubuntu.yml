@@ -1,22 +1,23 @@
-name: Independent Ubuntu test environment
+name: Independent Ubuntu integration tests
 on:
   push:
     branches: [codex/ufw-docker-hardening]
   workflow_dispatch:
 jobs:
-  environment:
+  integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ufw openssh-server sshpass python3-pexpect
       - name: Check draft Bash syntax
         run: bash -n tests/draft-oracle-setup.sh
-      - name: Check isolated VM capabilities
+      - name: Test real SSH password and key logins
+        run: sudo /usr/bin/python3 tests/test_password.py
+      - name: Verify Docker and Compose are present
         run: |
-          set -eux
-          sudo apt-get update
-          sudo apt-get install -y ufw
-          sudo ufw --version
           docker version
           docker compose version
-          sudo iptables -S FORWARD
