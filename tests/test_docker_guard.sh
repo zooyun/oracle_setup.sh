@@ -46,6 +46,13 @@ done
 probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
 ufw reload
 probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
+# Simulate missing volatile firewall chains before the service starts.
+for family in iptables ip6tables; do
+    "$family" -D FORWARD -j ORACLE_DOCKER_GUARD
+    "$family" -D DOCKER-USER -j ORACLE_DOCKER_GUARD
+    "$family" -F ORACLE_DOCKER_GUARD
+    "$family" -X ORACLE_DOCKER_GUARD
+done
 systemctl restart docker
 for n in $(seq 1 30); do
     if probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1; then break; fi
