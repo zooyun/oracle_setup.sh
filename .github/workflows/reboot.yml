@@ -37,8 +37,8 @@ jobs:
           SSH=(ssh -i /tmp/oracle-vm-key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 ubuntu@127.0.0.1)
           "${SSH[@]}" 'cloud-init status --wait && sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io ufw curl python3'
           scp -r -i /tmp/oracle-vm-key -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null tests ubuntu@127.0.0.1:
-          "${SSH[@]}" 'sudo bash tests/test_docker_guard.sh'
-          "${SSH[@]}" 'sudo oracle-docker-guard add tcp 18888 && sudo oracle-docker-guard add udp 18889 && sudo ufw allow 18888/tcp && sudo ufw allow 18889/udp'
+          "${SSH[@]}" 'sudo bash tests/test_managed_ports.sh'
+          "${SSH[@]}" 'sudo oracle-port-manager open tcp 18888 && sudo oracle-port-manager open udp 18889'
       - name: Reboot the guest and test restored rules
         shell: bash
         run: |
