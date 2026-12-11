@@ -28,6 +28,11 @@ if [[ $action == close && $proto == tcp ]]; then
 fi
 exec 8>/run/oracle-port-manager.lock
 flock -x 8
+# Refuse to touch UFW if the guard cannot be applied.
+if ! oracle-docker-guard apply; then
+    echo 'Docker guard failed; UFW was not changed.' >&2
+    exit 1
+fi
 remove_managed_ufw_rules() {
     local line number
     while :; do
@@ -47,7 +52,12 @@ if [[ $action == open ]]; then
         echo 'Existing conflicting UFW rule; review manually.' >&2
         exit 1
     fi
-    oracle-docker-guard add "$proto" "$port"
+    if ! oracle-docker-guard add "$proto" "$port"; then
+        remove_managed_ufw_rules
+        ufw insert 1 deny "$port/$proto" comment "$marker" || true
+        echo 'Docker guard failed; attempted to restore host denial.' >&2
+        exit 1
+    fi
 else
     result=$(ufw insert 1 deny "$port/$proto" comment "$marker")
     if grep -qi 'skipping' <<< "$result"; then
