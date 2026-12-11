@@ -37,6 +37,7 @@ ip netns exec oracle-target ip route add default via 198.18.43.1
 ip netns exec oracle-target ip -6 route add default via fd42:43::1
 sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 ufw default deny incoming
+ufw allow 22/tcp
 ufw --force enable
 docker network create --ipv6 --subnet fd89:27::/64 oracle-test
 oracle-docker-guard apply
