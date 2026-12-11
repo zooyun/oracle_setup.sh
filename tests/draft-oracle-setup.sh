@@ -37,6 +37,10 @@ enable_password_login() {
     [[ $account =~ ^[a-z_][a-z0-9_-]*\$?$ && $account != root ]] || { echo '请输入有效的普通用户名。'; return; }
     getent passwd "$account" >/dev/null || { echo '用户不存在。'; return; }
     [[ ! -e $config ]] || { echo "配置文件 $config 已存在，请先检查，未作修改。"; return; }
+    if sshd -T -C user=root,host=localhost,addr=127.0.0.1 | grep -qx 'permitrootlogin yes'; then
+        echo '现有配置允许 root 密码登录；请先禁用 root 密码登录，脚本未作修改。'
+        return 1
+    fi
     echo '先设置密码；现有密钥登录不会被关闭。请保持当前会话，并另开窗口测试。'
     passwd "$account" || { echo '密码设置失败，SSH 配置未改变。'; return; }
     install -d -m 0755 /etc/ssh/sshd_config.d
@@ -45,6 +49,11 @@ enable_password_login() {
     if ! sshd -t || ! effective=$(sshd -T) || ! grep -qx 'passwordauthentication yes' <<< "$effective"; then
         rm -f -- "$config"
         echo 'SSH 配置无效或被其他配置覆盖，已撤销配置修改。账户密码仍已更改。'
+        return 1
+    fi
+    if ! sshd -T -C "user=$account,host=localhost,addr=127.0.0.1" | grep -qx 'passwordauthentication yes'; then
+        rm -f -- "$config"
+        echo '用户的 SSH 密码认证被 Match 配置覆盖，已撤销配置修改。账户密码仍已更改。'
         return 1
     fi
     if systemctl is-active --quiet ssh.service && ! systemctl reload ssh.service; then
