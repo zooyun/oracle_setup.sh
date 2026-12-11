@@ -2,6 +2,7 @@
 # Disposable Ubuntu CI VM only: modifies network, UFW and Docker service.
 set -Eeuo pipefail
 docker pull nginx:alpine
+docker pull python:3.12-alpine
 install -m 0755 tests/docker_guard.sh /usr/local/sbin/oracle-docker-guard
 mkdir -p /etc/systemd/system/docker.service.d
 cat > /etc/systemd/system/docker.service.d/oracle-guard.conf <<'EOF'
@@ -27,24 +28,30 @@ ufw --force enable
 docker network create --ipv6 --subnet fd89:27::/64 oracle-test
 oracle-docker-guard apply
 docker run -d --restart always --name oracle-guard-test --network oracle-test -p 18888:80 nginx:alpine
+docker run -d --restart always --name oracle-guard-udp --network oracle-test -p 18889:80/udp python:3.12-alpine python -u -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,0); s.bind(("::",80)); exec("while True:\n data,addr=s.recvfrom(100); s.sendto(data,addr)")'
 probe4() { ip netns exec oracle-client curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 http://198.18.42.1:18888/ >/dev/null 2>&1; }
 probe6() { ip netns exec oracle-client curl --noproxy '*' -g -fsS --connect-timeout 2 --max-time 3 'http://[fd42:42::1]:18888/' >/dev/null 2>&1; }
-if probe4 || probe6; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
+probeudp() { ip netns exec oracle-client /usr/bin/python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(b"ok",(sys.argv[1],18889)); assert s.recv(10)==b"ok"' "$1" >/dev/null 2>&1; }
+if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
 oracle-docker-guard add tcp 18888
+oracle-docker-guard add udp 18889
 ufw allow 18888/tcp
+ufw allow 18889/udp
 for n in $(seq 1 20); do
-    if probe4 && probe6; then break; fi
+    if probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1; then break; fi
     sleep 1
 done
-probe4 && probe6
+probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
 systemctl restart docker
 for n in $(seq 1 30); do
-    if probe4 && probe6; then break; fi
+    if probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1; then break; fi
     sleep 1
 done
-probe4 && probe6
+probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
 oracle-docker-guard remove tcp 18888
+oracle-docker-guard remove udp 18889
 ufw delete allow 18888/tcp
-if probe4 || probe6; then echo 'FAIL: removed port reachable' >&2; exit 1; fi
-echo 'IPv4/IPv6 TCP guard, removal, and Docker service restart passed.'
+ufw delete allow 18889/udp
+if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then echo 'FAIL: removed port reachable' >&2; exit 1; fi
+echo 'IPv4/IPv6 TCP/UDP guard, removal, and Docker service restart passed.'
 
