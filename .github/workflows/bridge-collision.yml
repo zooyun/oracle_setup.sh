@@ -1,0 +1,49 @@
+name: Diagnose non-Docker bridge collision
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+    paths: ['.github/workflows/bridge-collision.yml']
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce impact on unrelated bridge forwarding
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo ip netns add client
+          sudo ip netns add target
+          sudo ip link add ingress type veth peer name client0
+          sudo ip link set client0 netns client
+          sudo ip addr add 198.18.52.1/24 dev ingress
+          sudo ip link set ingress up
+          sudo ip netns exec client ip link set lo up
+          sudo ip netns exec client ip addr add 198.18.52.2/24 dev client0
+          sudo ip netns exec client ip link set client0 up
+          sudo ip link add br-notdocker type bridge
+          sudo ip link add bridgeport type veth peer name target0
+          sudo ip link set target0 netns target
+          sudo ip link set bridgeport master br-notdocker
+          sudo ip addr add 198.18.53.1/24 dev br-notdocker
+          sudo ip link set bridgeport up
+          sudo ip link set br-notdocker up
+          sudo ip netns exec target ip link set lo up
+          sudo ip netns exec target ip addr add 198.18.53.2/24 dev target0
+          sudo ip netns exec target ip link set target0 up
+          sudo ip netns exec target ip route add default via 198.18.53.1
+          sudo sysctl -w net.ipv4.ip_forward=1
+          sudo bash tests/docker_guard.sh apply
+          sudo iptables -t nat -A PREROUTING -i ingress -p tcp --dport 18911 -j DNAT --to-destination 198.18.53.2:18080
+          sudo iptables -I DOCKER-USER 2 -i ingress -o br-notdocker -j ACCEPT
+          sudo iptables -I FORWARD 2 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+          sudo ip netns exec target python3 -m http.server --bind 198.18.53.2 18080 >/tmp/non-docker.log 2>&1 &
+          sleep 2
+          if sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null; then
+            echo 'Expected collision did not occur'; exit 1
+          fi
+          sudo iptables -D FORWARD -j ORACLE_DOCKER_GUARD
+          sudo iptables -D DOCKER-USER -j ORACLE_DOCKER_GUARD
+          sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null
+          echo 'EXPECTED COLLISION: a non-Docker br- interface was blocked by the prototype.'
