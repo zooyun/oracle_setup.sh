@@ -44,8 +44,10 @@ ip netns exec oracle-target python3 -m http.server --bind 198.18.43.2 18080 >/tm
 ip netns exec oracle-target python3 -m http.server --bind fd42:43::2 18080 >/tmp/forward6.log 2>&1 &
 iptables -t nat -A PREROUTING -i orcl-host -p tcp --dport 18900 -j DNAT --to-destination 198.18.43.2:18080
 ip6tables -t nat -A PREROUTING -i orcl-host -p tcp --dport 18900 -j DNAT --to-destination '[fd42:43::2]:18080'
-iptables -A DOCKER-USER -i orcl-host -o orcl-out -j ACCEPT
-ip6tables -A DOCKER-USER -i orcl-host -o orcl-out -j ACCEPT
+iptables -I DOCKER-USER 2 -i orcl-host -o orcl-out -j ACCEPT
+ip6tables -I DOCKER-USER 2 -i orcl-host -o orcl-out -j ACCEPT
+iptables -I FORWARD 2 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+ip6tables -I FORWARD 2 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 docker run -d --restart always --name oracle-guard-test --network oracle-test -p 18888:80 nginx:alpine
 docker run -d --restart always --name oracle-guard-udp --network oracle-test -p 18889:80/udp python:3.12-alpine python -u -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,0); s.bind(("::",80)); exec("while True:\n data,addr=s.recvfrom(100); s.sendto(data,addr)")'
 probe4() { ip netns exec oracle-client curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 http://198.18.42.1:18888/ >/dev/null 2>&1; }
