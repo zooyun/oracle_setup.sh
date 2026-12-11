@@ -2,7 +2,7 @@ name: Port management prototype tests
 on:
   push:
     branches: [codex/ufw-docker-hardening]
-    paths: ['.github/workflows/port-management.yml', 'tests/port_manager.sh']
+    paths: ['.github/workflows/port-management.yml', 'tests/port_manager.sh', 'tests/test_managed_ports.sh']
 jobs:
   test:
     runs-on: ubuntu-24.04
