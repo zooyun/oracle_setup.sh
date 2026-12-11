@@ -7,6 +7,8 @@ export LC_ALL=C
 (( 10#$3 <= 65535 )) || exit 2
 action=$1 proto=$2 port=$3
 marker="oracle-setup-${proto}-${port}"
+open_marker="${marker}-open"
+close_marker="${marker}-close"
 command -v ufw >/dev/null
 command -v oracle-docker-guard >/dev/null
 ufw status | grep -q '^Status: active$' || { echo 'UFW inactive' >&2; exit 1; }
@@ -29,32 +31,46 @@ fi
 exec 8>/run/oracle-port-manager.lock
 flock -x 8
 remove_managed_ufw_rules() {
-    local line number
+    local wanted=$1 line number
     while :; do
-        line=$(ufw status numbered | grep -F "# $marker" | tail -n 1 || true)
+        line=$(ufw status numbered | grep -F "# $wanted" | tail -n 1 || true)
         [[ -n $line ]] || break
         number=$(sed -n 's/^\[ *\([0-9][0-9]*\)\].*/\1/p' <<< "$line")
         [[ -n $number ]] || { echo 'Unable to parse UFW rule number' >&2; return 1; }
         ufw --force delete "$number"
     done
 }
-# A pre-existing duplicate may be owned by someone else and can have a
-# different priority. Refuse rather than silently delete it.
-remove_managed_ufw_rules
+# A duplicate may be owned by someone else and have a different priority.
+# Keep the previous protective rule in place until its replacement exists.
 if [[ $action == open ]]; then
-    result=$(ufw insert 1 allow "$port/$proto" comment "$marker")
+    if ufw status numbered | grep -Fq "# $open_marker"; then
+        oracle-docker-guard add "$proto" "$port"
+        remove_managed_ufw_rules "$close_marker"
+        exit 0
+    fi
+    result=$(ufw insert 1 allow "$port/$proto" comment "$open_marker")
     if grep -qi 'skipping' <<< "$result"; then
         echo 'Existing conflicting UFW rule; review manually.' >&2
         exit 1
     fi
-    oracle-docker-guard add "$proto" "$port"
+    if ! oracle-docker-guard add "$proto" "$port"; then
+        remove_managed_ufw_rules "$open_marker"
+        exit 1
+    fi
+    remove_managed_ufw_rules "$close_marker"
 else
-    result=$(ufw insert 1 deny "$port/$proto" comment "$marker")
+    if ufw status numbered | grep -Fq "# $close_marker"; then
+        oracle-docker-guard remove "$proto" "$port"
+        remove_managed_ufw_rules "$open_marker"
+        exit 0
+    fi
+    result=$(ufw insert 1 deny "$port/$proto" comment "$close_marker")
     if grep -qi 'skipping' <<< "$result"; then
         echo 'Existing conflicting UFW rule; review manually.' >&2
         exit 1
     fi
     oracle-docker-guard remove "$proto" "$port"
+    remove_managed_ufw_rules "$open_marker"
 fi
 printf '%s %s/%s\n' "$action" "$port" "$proto"
 
