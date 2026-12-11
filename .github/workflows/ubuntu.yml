@@ -1,0 +1,20 @@
+name: Independent Ubuntu test environment
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+  workflow_dispatch:
+jobs:
+  environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check isolated VM capabilities
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y ufw
+          sudo ufw --version
+          docker version
+          docker compose version
+          sudo iptables -S FORWARD
