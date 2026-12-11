@@ -41,6 +41,9 @@ jobs:
           printf '#!/bin/sh\nexit 1\n' | sudo tee /usr/local/sbin/oracle-docker-guard >/dev/null
           if sudo oracle-port-manager open tcp 18888; then exit 1; fi
           sudo ufw status numbered | grep -q 'DENY IN.*oracle-setup-tcp-18888'
+          printf '#!/bin/sh\\n[ "$1" = apply ] && exit 0\\nexit 1\\n' | sudo tee /usr/local/sbin/oracle-docker-guard >/dev/null
+          if sudo oracle-port-manager open tcp 18888; then exit 1; fi
+          sudo ufw status numbered | grep -q 'DENY IN.*oracle-setup-tcp-18888'
   data-plane:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
