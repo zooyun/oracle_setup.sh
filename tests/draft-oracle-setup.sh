@@ -86,7 +86,7 @@ main() {
             1) show_status ;;
             2) echo '草稿：Docker 端口防护尚未完成，安装选项暂不可用。' ;;
             3) enable_password_login ;;
-            0) return ;;
+            0) return 0 ;;
             *) echo '无效选项。' ;;
         esac
     done
