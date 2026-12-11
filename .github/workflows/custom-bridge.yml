@@ -1,0 +1,38 @@
+name: Diagnose custom bridge limitation
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+    paths: ['.github/workflows/custom-bridge.yml']
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce custom bridge bypass in disposable VM
+        shell: bash
+        run: |
+          set -euxo pipefail
+          docker pull nginx:alpine
+          sudo ufw default deny incoming
+          sudo ufw --force enable
+          sudo ip netns add outside
+          sudo ip link add outer type veth peer name inner
+          sudo ip link set inner netns outside
+          sudo ip addr add 198.18.52.1/24 dev outer
+          sudo ip link set outer up
+          sudo ip netns exec outside ip link set lo up
+          sudo ip netns exec outside ip addr add 198.18.52.2/24 dev inner
+          sudo ip netns exec outside ip link set inner up
+          sudo bash tests/docker_guard.sh apply
+          docker network create --driver bridge -o com.docker.network.bridge.name=customtest --subnet 172.30.0.0/24 custom
+          docker run -d --network custom -p 18909:80 nginx:alpine
+          for n in $(seq 1 20); do
+            if sudo ip netns exec outside curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 http://198.18.52.1:18909/ >/dev/null; then
+              echo 'EXPECTED VULNERABILITY: custom bridge bypassed the prototype.'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'Bypass was not reproduced; investigate before relying on this test.'
+          exit 1
