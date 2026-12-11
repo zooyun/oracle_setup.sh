@@ -15,7 +15,10 @@ for tool in iptables ip6tables; do
     "$tool" -w -C DOCKER-USER -j ORACLE_DOCKER_GUARD || { echo 'Docker guard missing' >&2; exit 1; }
 done
 if [[ $action == close && $proto == tcp ]]; then
-    if sshd -T | awk '$1 == "port" {print $2}' | grep -Fxq "$port"; then
+    if ! ssh_config=$(sshd -T); then
+        echo 'Unable to inspect SSH configuration; refusing to close any TCP port' >&2; exit 1
+    fi
+    if awk '$1 == "port" {print $2}' <<< "$ssh_config" | grep -Fxq "$port"; then
         echo 'Refusing to close an SSH configuration port' >&2; exit 1
     fi
     if [[ -n ${SSH_CONNECTION:-} ]]; then
