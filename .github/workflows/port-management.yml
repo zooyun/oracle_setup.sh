@@ -1,0 +1,33 @@
+name: Port management prototype tests
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+    paths: ['.github/workflows/port-management.yml', 'tests/port_manager.sh']
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise UFW and Docker guard together
+        run: |
+          set -euxo pipefail
+          sudo install -m 0755 tests/docker_guard.sh /usr/local/sbin/oracle-docker-guard
+          sudo install -m 0755 tests/port_manager.sh /usr/local/sbin/oracle-port-manager
+          sudo ufw default deny incoming
+          sudo ufw allow 14443/tcp comment retained-existing
+          sudo ufw --force enable
+          sudo oracle-docker-guard apply
+          sudo oracle-port-manager open tcp 18888
+          sudo ufw status numbered
+          sudo ufw status numbered | grep -q 'oracle-setup-tcp-18888'
+          sudo iptables -S ORACLE_DOCKER_GUARD | grep -q '18888'
+          sudo ip6tables -S ORACLE_DOCKER_GUARD | grep -q '18888'
+          sudo oracle-port-manager close tcp 18888
+          sudo ufw status numbered
+          sudo ufw status numbered | grep -q 'DENY IN.*oracle-setup-tcp-18888'
+          sudo ufw status numbered | grep -q 'retained-existing'
+          if sudo iptables -S ORACLE_DOCKER_GUARD | grep -q '18888'; then exit 1; fi
+          if sudo oracle-port-manager close tcp 22; then exit 1; fi
+          sudo oracle-port-manager open udp 18889
+          sudo oracle-port-manager close udp 18889
