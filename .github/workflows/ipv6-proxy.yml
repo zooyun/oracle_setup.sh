@@ -1,0 +1,43 @@
+name: Diagnose IPv6 Docker proxy
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+    paths: ['.github/workflows/ipv6-proxy.yml']
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify proxy follows host UFW input rules
+        shell: bash
+        run: |
+          set -euxo pipefail
+          docker pull nginx:alpine
+          sudo ufw default deny incoming
+          sudo ufw --force enable
+          sudo ip netns add outside6
+          sudo ip link add outer6 type veth peer name inner6
+          sudo ip link set inner6 netns outside6
+          sudo ip -6 addr add fd42:52::1/64 dev outer6 nodad
+          sudo ip link set outer6 up
+          sudo ip netns exec outside6 ip link set lo up
+          sudo ip netns exec outside6 ip -6 addr add fd42:52::2/64 dev inner6 nodad
+          sudo ip netns exec outside6 ip link set inner6 up
+          sudo bash tests/docker_guard.sh apply
+          docker network create --ipv6=false v4-only
+          docker run -d --network v4-only -p 18910:80 nginx:alpine
+          sleep 3
+          if sudo ip netns exec outside6 curl -g --noproxy '*' --connect-timeout 2 --max-time 3 -fsS 'http://[fd42:52::1]:18910/' >/dev/null; then
+            echo 'IPv6 port reachable without a UFW allow'; exit 1
+          fi
+          sudo ufw allow 18910/tcp
+          for n in $(seq 1 20); do
+            if sudo ip netns exec outside6 curl -g --noproxy '*' --connect-timeout 2 --max-time 3 -fsS 'http://[fd42:52::1]:18910/' >/dev/null; then
+              echo 'Docker IPv6 proxy is controlled by host UFW input rules.'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'Proxy access not reproduced; investigate the test environment.'
+          exit 1
