@@ -29,10 +29,8 @@ for n in $(seq 1 60); do
     sleep 2
 done
 probe4 && probe6 && probeudp 198.18.42.1 && probeudp fd42:42::1
-oracle-docker-guard remove tcp 18888
-oracle-docker-guard remove udp 18889
-ufw delete allow 18888/tcp
-ufw delete allow 18889/udp
+oracle-port-manager close tcp 18888
+oracle-port-manager close udp 18889
 if probe4 || probe6 || probeudp 198.18.42.1 || probeudp fd42:42::1; then
     echo 'FAIL: a removed port is reachable after reboot' >&2
     exit 1
