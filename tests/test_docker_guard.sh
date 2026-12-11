@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Disposable Ubuntu CI VM only: modifies network, UFW and Docker service.
+set -Eeuo pipefail
+docker pull nginx:alpine
+install -m 0755 tests/docker_guard.sh /usr/local/sbin/oracle-docker-guard
+mkdir -p /etc/systemd/system/docker.service.d
+cat > /etc/systemd/system/docker.service.d/oracle-guard.conf <<'EOF'
+[Unit]
+After=ufw.service
+[Service]
+ExecStartPre=/usr/local/sbin/oracle-docker-guard apply
+ExecStartPost=/usr/local/sbin/oracle-docker-guard apply
+EOF
+systemctl daemon-reload
+ip netns add oracle-client
+ip link add orcl-host type veth peer name orcl-peer
+ip link set orcl-peer netns oracle-client
+ip addr add 198.18.42.1/24 dev orcl-host
+ip -6 addr add fd42:42::1/64 dev orcl-host nodad
+ip link set orcl-host up
+ip netns exec oracle-client ip link set lo up
+ip netns exec oracle-client ip addr add 198.18.42.2/24 dev orcl-peer
+ip netns exec oracle-client ip -6 addr add fd42:42::2/64 dev orcl-peer nodad
+ip netns exec oracle-client ip link set orcl-peer up
+ufw default deny incoming
+ufw --force enable
+docker network create --ipv6 --subnet fd89:27::/64 oracle-test
+oracle-docker-guard apply
+docker run -d --restart always --name oracle-guard-test --network oracle-test -p 18888:80 nginx:alpine
+probe4() { ip netns exec oracle-client curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 http://198.18.42.1:18888/ >/dev/null 2>&1; }
+probe6() { ip netns exec oracle-client curl --noproxy '*' -g -fsS --connect-timeout 2 --max-time 3 'http://[fd42:42::1]:18888/' >/dev/null 2>&1; }
+if probe4 || probe6; then echo 'FAIL: unlisted port reachable' >&2; exit 1; fi
+oracle-docker-guard add tcp 18888
+ufw allow 18888/tcp
+for n in $(seq 1 20); do
+    if probe4 && probe6; then break; fi
+    sleep 1
+done
+probe4 && probe6
+systemctl restart docker
+for n in $(seq 1 30); do
+    if probe4 && probe6; then break; fi
+    sleep 1
+done
+probe4 && probe6
+oracle-docker-guard remove tcp 18888
+ufw delete allow 18888/tcp
+if probe4 || probe6; then echo 'FAIL: removed port reachable' >&2; exit 1; fi
+echo 'IPv4/IPv6 TCP guard, removal, and Docker service restart passed.'
+
