@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check draft Bash syntax
+        run: bash -n tests/draft-oracle-setup.sh
       - name: Check isolated VM capabilities
         run: |
           set -eux
