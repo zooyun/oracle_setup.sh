@@ -32,3 +32,10 @@ jobs:
           if sudo oracle-port-manager close tcp 22; then exit 1; fi
           sudo oracle-port-manager open udp 18889
           sudo oracle-port-manager close udp 18889
+  data-plane:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test managed TCP and UDP traffic
+        run: sudo bash tests/test_managed_ports.sh
