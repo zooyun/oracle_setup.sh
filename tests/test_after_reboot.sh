@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Run only after rebooting the isolated Ubuntu test VM.
 set -Eeuo pipefail
-systemctl is-active --quiet docker
+for n in $(seq 1 90); do
+    systemctl is-active --quiet docker && break
+    sleep 5
+done
+if ! systemctl is-active --quiet docker; then
+    systemctl status docker --no-pager || true
+    journalctl -u docker --no-pager -n 100 || true
+    exit 1
+fi
 systemctl is-enabled --quiet ufw
 ip netns add reboot-client
 ip link add reboot-host type veth peer name reboot-peer
