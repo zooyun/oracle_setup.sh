@@ -17,14 +17,12 @@ jobs:
         run: bash -n tests/draft-oracle-setup.sh
       - name: Test real SSH password and key logins
         run: sudo /usr/bin/python3 tests/test_password.py
-      - name: Verify Docker and Compose are present
-        run: |
-          docker version
-          docker compose version
-  docker-baseline:
+  docker-guard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Reproduce UFW bypass on disposable VM
-        run: sudo bash tests/test_docker_baseline.sh
+      - name: Check guard syntax
+        run: bash -n tests/docker_guard.sh tests/test_docker_guard.sh
+      - name: Test IPv4 and IPv6 forwarding on a disposable VM
+        run: sudo bash tests/test_docker_guard.sh
