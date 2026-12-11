@@ -1,0 +1,59 @@
+name: Real Ubuntu reboot integration
+on:
+  push:
+    branches: [codex/ufw-docker-hardening]
+    paths: ['tests/**', '.github/workflows/reboot.yml']
+jobs:
+  reboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install VM tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+      - name: Boot an isolated Ubuntu guest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/oracle-vm-key
+          printf '#cloud-config\nssh_authorized_keys:\n  - %s\n' "$(cat /tmp/oracle-vm-key.pub)" > /tmp/user-data
+          printf 'instance-id: oracle-test\nlocal-hostname: oracle-test\n' > /tmp/meta-data
+          cloud-localds /tmp/seed.img /tmp/user-data /tmp/meta-data
+          curl -fsSL --retry 3 https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img -o /tmp/guest.img
+          qemu-img resize /tmp/guest.img 12G
+          qemu-system-x86_64 -accel tcg -m 2048 -smp 2 -display none -serial file:/tmp/guest-serial.log -daemonize -pidfile /tmp/guest.pid -drive file=/tmp/guest.img,if=virtio -drive file=/tmp/seed.img,if=virtio,format=raw -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0
+          for i in $(seq 1 180); do
+            if ssh -i /tmp/oracle-vm-key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 ubuntu@127.0.0.1 true; then exit 0; fi
+            sleep 5
+          done
+          cat /tmp/guest-serial.log
+          exit 1
+      - name: Install packages and test before reboot
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SSH=(ssh -i /tmp/oracle-vm-key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 ubuntu@127.0.0.1)
+          "${SSH[@]}" 'cloud-init status --wait && sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io ufw curl python3'
+          scp -r -i /tmp/oracle-vm-key -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null tests ubuntu@127.0.0.1:
+          "${SSH[@]}" 'sudo bash tests/test_docker_guard.sh'
+          "${SSH[@]}" 'sudo oracle-docker-guard add tcp 18888 && sudo oracle-docker-guard add udp 18889 && sudo ufw allow 18888/tcp && sudo ufw allow 18889/udp'
+      - name: Reboot the guest and test restored rules
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SSH=(ssh -i /tmp/oracle-vm-key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=4 ubuntu@127.0.0.1)
+          old_boot=$("${SSH[@]}" 'cat /proc/sys/kernel/random/boot_id')
+          "${SSH[@]}" 'sudo systemctl reboot' || true
+          rebooted=false
+          for i in $(seq 1 180); do
+            current=$("${SSH[@]}" 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)
+            if [ -n "$current" ] && [ "$current" != "$old_boot" ]; then rebooted=true; break; fi
+            sleep 5
+          done
+          [ "$rebooted" = true ]
+          "${SSH[@]}" 'sudo bash tests/test_after_reboot.sh'
+      - name: Capture guest diagnostics on failure
+        if: failure()
+        run: tail -n 300 /tmp/guest-serial.log || true
