@@ -14,6 +14,7 @@ jobs:
           set -euxo pipefail
           sudo install -m 0755 tests/docker_guard.sh /usr/local/sbin/oracle-docker-guard
           sudo install -m 0755 tests/port_manager.sh /usr/local/sbin/oracle-port-manager
+          sudo install -d -m 0755 /run/sshd
           sudo ufw default deny incoming
           sudo ufw allow 14443/tcp comment retained-existing
           sudo ufw --force enable
