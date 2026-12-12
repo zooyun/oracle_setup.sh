@@ -1,4 +1,4 @@
-name: Diagnose non-Docker bridge collision
+name: Verify unrelated bridge forwarding
 on:
   push:
     branches: [codex/ufw-docker-hardening]
@@ -42,10 +42,7 @@ jobs:
           sleep 2
           cat /tmp/non-docker.log
           curl --noproxy '*' -fsS --max-time 3 http://198.18.53.2:18080/ >/dev/null
-          if sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null; then
-            echo 'Expected collision did not occur'; exit 1
+          if ! sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null; then
+            echo 'FAIL: unrelated bridge forwarding was blocked'; exit 1
           fi
-          sudo iptables -D FORWARD -j ORACLE_DOCKER_GUARD
-          sudo iptables -D DOCKER-USER -j ORACLE_DOCKER_GUARD
-          sudo ip netns exec client curl --noproxy '*' --connect-timeout 2 --max-time 3 -fsS http://198.18.52.1:18911/ >/dev/null
-          echo 'EXPECTED COLLISION: a non-Docker br- interface was blocked by the prototype.'
+          echo 'Unrelated bridge forwarding remains available.'
