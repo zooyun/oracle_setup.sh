@@ -2,7 +2,7 @@ name: Verify unrelated bridge forwarding
 on:
   push:
     branches: [codex/ufw-docker-hardening]
-    paths: ['.github/workflows/bridge-collision.yml']
+    paths: ['.github/workflows/bridge-collision.yml', 'tests/docker_guard.sh']
 jobs:
   reproduce:
     runs-on: ubuntu-24.04
