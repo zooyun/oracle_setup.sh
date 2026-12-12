@@ -2,7 +2,7 @@ name: Verify custom Docker bridge protection
 on:
   push:
     branches: [codex/ufw-docker-hardening]
-    paths: ['.github/workflows/custom-bridge.yml']
+    paths: ['.github/workflows/custom-bridge.yml', 'tests/docker_guard.sh']
 jobs:
   reproduce:
     runs-on: ubuntu-24.04
