@@ -26,7 +26,12 @@ jobs:
           sudo ip netns exec outside ip link set inner up
           sudo bash tests/docker_guard.sh apply
           docker network create --driver bridge -o com.docker.network.bridge.name=customtest --subnet 172.30.0.0/24 custom
-          docker run -d --network custom -p 18909:80 nginx:alpine
+          docker run -d --name custom-probe --network custom -p 18909:80 nginx:alpine
+          for n in $(seq 1 20); do
+            if docker exec custom-probe wget -q -O /dev/null http://127.0.0.1/; then break; fi
+            sleep 1
+          done
+          docker exec custom-probe wget -q -O /dev/null http://127.0.0.1/
           for n in $(seq 1 20); do
             if sudo ip netns exec outside curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 http://198.18.52.1:18909/ >/dev/null; then
               echo 'FAIL: custom bridge bypassed the guard.'
@@ -35,4 +40,14 @@ jobs:
             sleep 1
           done
           echo 'Custom bridge was not reachable without an allow rule.'
-          exit 0
+          sudo bash tests/docker_guard.sh add tcp 18909
+          sudo ufw allow 18909/tcp
+          for n in $(seq 1 20); do
+            if sudo ip netns exec outside curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 http://198.18.52.1:18909/ >/dev/null; then
+              echo 'Explicitly allowed custom bridge port is reachable.'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'FAIL: explicitly allowed custom bridge port is unreachable.'
+          exit 1
