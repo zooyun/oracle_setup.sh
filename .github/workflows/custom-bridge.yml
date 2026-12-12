@@ -1,4 +1,4 @@
-name: Diagnose custom bridge limitation
+name: Verify custom Docker bridge protection
 on:
   push:
     branches: [codex/ufw-docker-hardening]
@@ -29,10 +29,10 @@ jobs:
           docker run -d --network custom -p 18909:80 nginx:alpine
           for n in $(seq 1 20); do
             if sudo ip netns exec outside curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 http://198.18.52.1:18909/ >/dev/null; then
-              echo 'EXPECTED VULNERABILITY: custom bridge bypassed the prototype.'
-              exit 0
+              echo 'FAIL: custom bridge bypassed the guard.'
+              exit 1
             fi
             sleep 1
           done
-          echo 'Bypass was not reproduced; investigate before relying on this test.'
-          exit 1
+          echo 'Custom bridge was not reachable without an allow rule.'
+          exit 0
